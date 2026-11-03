@@ -85,6 +85,17 @@ DB_PASSWORD = os.getenv('DB_PASSWORD', 'teamflow_app_secure_pass')
 DB_HOST = os.getenv('DB_HOST', 'localhost')
 DB_PORT = os.getenv('DB_PORT', '5432')
 
+# Automatic DATABASE_URL parsing for PaaS deployment (Railway, Render, Fly.io, Supabase)
+DATABASE_URL = os.getenv('DATABASE_URL')
+if DATABASE_URL:
+    from urllib.parse import urlparse, unquote
+    parsed_db = urlparse(DATABASE_URL)
+    DB_NAME = parsed_db.path.lstrip('/') if parsed_db.path else DB_NAME
+    DB_USER = unquote(parsed_db.username) if parsed_db.username else DB_USER
+    DB_PASSWORD = unquote(parsed_db.password) if parsed_db.password else DB_PASSWORD
+    DB_HOST = parsed_db.hostname if parsed_db.hostname else DB_HOST
+    DB_PORT = str(parsed_db.port) if parsed_db.port else DB_PORT
+
 DATABASES = {
     'default': {
         'ENGINE': DB_ENGINE,
@@ -165,8 +176,8 @@ CORS_ALLOW_HEADERS = [
 ]
 
 # Celery Configuration
-CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
-CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', os.getenv('REDIS_URL', 'redis://localhost:6379/0'))
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', os.getenv('REDIS_URL', 'redis://localhost:6379/0'))
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'

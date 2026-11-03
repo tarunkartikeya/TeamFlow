@@ -113,17 +113,26 @@ EXCEPTION
 END;
 $$ LANGUAGE plpgsql STABLE;
 
-GRANT EXECUTE ON FUNCTION set_tenant_context(uuid, uuid) TO teamflow_app;
-GRANT EXECUTE ON FUNCTION clear_tenant_context() TO teamflow_app;
-GRANT EXECUTE ON FUNCTION current_tenant_uuid() TO teamflow_app, teamflow_readonly;
-GRANT EXECUTE ON FUNCTION current_user_uuid() TO teamflow_app, teamflow_readonly;
-GRANT EXECUTE ON FUNCTION is_platform_superadmin() TO teamflow_app, teamflow_readonly;
-
--- Grant table and sequence privileges
-GRANT USAGE ON SCHEMA public TO teamflow_app, teamflow_readonly;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO teamflow_app;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO teamflow_readonly;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO teamflow_app;
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'teamflow_app') THEN
+        GRANT EXECUTE ON FUNCTION set_tenant_context(uuid, uuid) TO teamflow_app;
+        GRANT EXECUTE ON FUNCTION clear_tenant_context() TO teamflow_app;
+        GRANT EXECUTE ON FUNCTION current_tenant_uuid() TO teamflow_app;
+        GRANT EXECUTE ON FUNCTION current_user_uuid() TO teamflow_app;
+        GRANT EXECUTE ON FUNCTION is_platform_superadmin() TO teamflow_app;
+        GRANT USAGE ON SCHEMA public TO teamflow_app;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO teamflow_app;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO teamflow_app;
+    END IF;
+    IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'teamflow_readonly') THEN
+        GRANT EXECUTE ON FUNCTION current_tenant_uuid() TO teamflow_readonly;
+        GRANT EXECUTE ON FUNCTION current_user_uuid() TO teamflow_readonly;
+        GRANT EXECUTE ON FUNCTION is_platform_superadmin() TO teamflow_readonly;
+        GRANT USAGE ON SCHEMA public TO teamflow_readonly;
+        GRANT SELECT ON ALL TABLES IN SCHEMA public TO teamflow_readonly;
+    END IF;
+END $$;
 
 -- 4. Enable RLS and create 4 distinct CRUD policies on all 13 tenant-owned tables
 DO $$

@@ -1,0 +1,28 @@
+# Python
+*.pyc
+__pycache__/
+*.sqlite3
+*.log
+.pytest_cache/
+staticfiles/
+media/
+
+# Environment and sensitive keys
+.env
+.env.*
+!.env.example
+!.env.prod.example
+*.pem
+*.key
+credentials.json
+
+# Node & Frontend
+node_modules/
+dist/
+.DS_Store
+
+# Docker volumes
+postgres_data/
+postgres_prod_data/
+redis_data/
+redis_prod_data/

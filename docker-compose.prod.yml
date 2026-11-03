@@ -1,0 +1,131 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: teamflow-postgres-prod
+    restart: always
+    environment:
+      POSTGRES_DB: ${DB_NAME:-teamflow_db}
+      POSTGRES_USER: ${MIGRATION_DB_USER:-teamflow_owner}
+      POSTGRES_PASSWORD: ${MIGRATION_DB_PASSWORD}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+      - ./infrastructure/database/01_init_db.sql:/docker-entrypoint-initdb.d/01_init_db.sql
+      - ./infrastructure/database/02_enable_rls.sql:/docker-entrypoint-initdb.d/02_enable_rls.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${MIGRATION_DB_USER:-teamflow_owner} -d ${DB_NAME:-teamflow_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: teamflow-redis-prod
+    restart: always
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teamflow-backend-prod
+    restart: always
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 4 --threads 2 --timeout 60
+    environment:
+      - SECRET_KEY=${SECRET_KEY}
+      - DEBUG=False
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-*}
+      - DB_ENGINE=django.db.backends.postgresql
+      - DB_NAME=${DB_NAME:-teamflow_db}
+      - DB_USER=${DB_USER:-teamflow_app}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - MIGRATION_DB_USER=${MIGRATION_DB_USER:-teamflow_owner}
+      - MIGRATION_DB_PASSWORD=${MIGRATION_DB_PASSWORD}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - STRIPE_PUBLIC_KEY=${STRIPE_PUBLIC_KEY}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - STRIPE_ENABLED=True
+    volumes:
+      - django_media_prod_data:/app/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teamflow-celery-worker-prod
+    restart: always
+    command: celery -A config worker --loglevel=warning --concurrency=4
+    environment:
+      - SECRET_KEY=${SECRET_KEY}
+      - DB_ENGINE=django.db.backends.postgresql
+      - DB_NAME=${DB_NAME:-teamflow_db}
+      - DB_USER=${MIGRATION_DB_USER:-teamflow_owner}
+      - DB_PASSWORD=${MIGRATION_DB_PASSWORD}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    volumes:
+      - django_media_prod_data:/app/media
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teamflow-celery-beat-prod
+    restart: always
+    command: celery -A config beat --loglevel=warning
+    environment:
+      - SECRET_KEY=${SECRET_KEY}
+      - DB_ENGINE=django.db.backends.postgresql
+      - DB_NAME=${DB_NAME:-teamflow_db}
+      - DB_USER=${MIGRATION_DB_USER:-teamflow_owner}
+      - DB_PASSWORD=${MIGRATION_DB_PASSWORD}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: teamflow-frontend-prod
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - django_media_prod_data:/app/media:ro
+    depends_on:
+      - backend
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  django_media_prod_data:

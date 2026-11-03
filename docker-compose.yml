@@ -1,0 +1,140 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: teamflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-teamflow_db}
+      POSTGRES_USER: ${MIGRATION_DB_USER:-teamflow_owner}
+      POSTGRES_PASSWORD: ${MIGRATION_DB_PASSWORD:-teamflow_owner_secure_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/database/01_init_db.sql:/docker-entrypoint-initdb.d/01_init_db.sql
+      - ./infrastructure/database/02_enable_rls.sql:/docker-entrypoint-initdb.d/02_enable_rls.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${MIGRATION_DB_USER:-teamflow_owner} -d ${DB_NAME:-teamflow_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: teamflow-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teamflow-backend
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-teamflow-dev-secret-key-saas-enterprise-rls-v3}
+      - DEBUG=${DEBUG:-True}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-*}
+      - DB_ENGINE=${DB_ENGINE:-django.db.backends.postgresql}
+      - DB_NAME=${DB_NAME:-teamflow_db}
+      - DB_USER=${DB_USER:-teamflow_app}
+      - DB_PASSWORD=${DB_PASSWORD:-teamflow_app_secure_pass}
+      - MIGRATION_DB_USER=${MIGRATION_DB_USER:-teamflow_owner}
+      - MIGRATION_DB_PASSWORD=${MIGRATION_DB_PASSWORD:-teamflow_owner_secure_pass}
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      - STRIPE_PUBLIC_KEY=${STRIPE_PUBLIC_KEY:-pk_test_sample_key}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-sk_test_sample_key}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-whsec_sample_key}
+      - STRIPE_ENABLED=${STRIPE_ENABLED:-True}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teamflow-celery-worker
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+    command: celery -A config worker --loglevel=info
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-teamflow-dev-secret-key-saas-enterprise-rls-v3}
+      - DB_ENGINE=${DB_ENGINE:-django.db.backends.postgresql}
+      - DB_NAME=${DB_NAME:-teamflow_db}
+      - DB_USER=${MIGRATION_DB_USER:-teamflow_owner}
+      - DB_PASSWORD=${MIGRATION_DB_PASSWORD:-teamflow_owner_secure_pass}
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teamflow-celery-beat
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+    command: celery -A config beat --loglevel=info
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-teamflow-dev-secret-key-saas-enterprise-rls-v3}
+      - DB_ENGINE=${DB_ENGINE:-django.db.backends.postgresql}
+      - DB_NAME=${DB_NAME:-teamflow_db}
+      - DB_USER=${MIGRATION_DB_USER:-teamflow_owner}
+      - DB_PASSWORD=${MIGRATION_DB_PASSWORD:-teamflow_owner_secure_pass}
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: teamflow-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:8000/api}
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:

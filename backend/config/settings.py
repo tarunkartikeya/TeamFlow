@@ -90,16 +90,27 @@ DATABASE_URL = os.getenv('DATABASE_URL')
 DB_OPTIONS = {}
 
 if DATABASE_URL:
-    from urllib.parse import urlparse, unquote
-    parsed_db = urlparse(DATABASE_URL)
-    DB_NAME = parsed_db.path.lstrip('/') if parsed_db.path else DB_NAME
-    if '?' in DB_NAME:
-        DB_NAME = DB_NAME.split('?')[0]
-    DB_USER = unquote(parsed_db.username) if parsed_db.username else DB_USER
-    DB_PASSWORD = unquote(parsed_db.password) if parsed_db.password else DB_PASSWORD
-    DB_HOST = parsed_db.hostname if parsed_db.hostname else DB_HOST
-    DB_PORT = str(parsed_db.port) if parsed_db.port else DB_PORT
-    if 'supabase' in (DB_HOST or '') or 'pooler' in (DB_HOST or '') or 'neon' in (DB_HOST or '') or 'require' in (parsed_db.query or ''):
+    import re
+    from urllib.parse import unquote
+    # Robust regex parser supporting passwords with special characters (including unencoded '@@')
+    match = re.match(r'^(?:postgres(?:ql)?://)?([^:]+):(.*)@([^:/]+)(?::(\d+))?/(.*)$', DATABASE_URL)
+    if match:
+        user_part, pass_part, host_part, port_part, db_part = match.groups()
+        DB_USER = unquote(user_part)
+        DB_PASSWORD = unquote(pass_part)
+        DB_HOST = host_part
+        DB_PORT = port_part or '5432'
+        DB_NAME = db_part.split('?')[0] if db_part else DB_NAME
+    else:
+        from urllib.parse import urlparse
+        parsed_db = urlparse(DATABASE_URL)
+        DB_NAME = parsed_db.path.lstrip('/').split('?')[0] if parsed_db.path else DB_NAME
+        DB_USER = unquote(parsed_db.username) if parsed_db.username else DB_USER
+        DB_PASSWORD = unquote(parsed_db.password) if parsed_db.password else DB_PASSWORD
+        DB_HOST = parsed_db.hostname if parsed_db.hostname else DB_HOST
+        DB_PORT = str(parsed_db.port) if parsed_db.port else DB_PORT
+
+    if 'supabase' in (DB_HOST or '') or 'pooler' in (DB_HOST or '') or 'neon' in (DB_HOST or '') or 'sslmode' in DATABASE_URL:
         DB_OPTIONS['sslmode'] = 'require'
 
 DATABASES = {

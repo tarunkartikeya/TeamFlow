@@ -87,14 +87,20 @@ DB_PORT = os.getenv('DB_PORT', '5432')
 
 # Automatic DATABASE_URL parsing for PaaS deployment (Railway, Render, Fly.io, Supabase)
 DATABASE_URL = os.getenv('DATABASE_URL')
+DB_OPTIONS = {}
+
 if DATABASE_URL:
     from urllib.parse import urlparse, unquote
     parsed_db = urlparse(DATABASE_URL)
     DB_NAME = parsed_db.path.lstrip('/') if parsed_db.path else DB_NAME
+    if '?' in DB_NAME:
+        DB_NAME = DB_NAME.split('?')[0]
     DB_USER = unquote(parsed_db.username) if parsed_db.username else DB_USER
     DB_PASSWORD = unquote(parsed_db.password) if parsed_db.password else DB_PASSWORD
     DB_HOST = parsed_db.hostname if parsed_db.hostname else DB_HOST
     DB_PORT = str(parsed_db.port) if parsed_db.port else DB_PORT
+    if 'supabase' in (DB_HOST or '') or 'pooler' in (DB_HOST or '') or 'neon' in (DB_HOST or '') or 'require' in (parsed_db.query or ''):
+        DB_OPTIONS['sslmode'] = 'require'
 
 DATABASES = {
     'default': {
@@ -107,6 +113,7 @@ DATABASES = {
         'CONN_MAX_AGE': 60,
         # Mandatory for PostgreSQL transaction-local RLS context (SET LOCAL / set_config is_local=true)
         'ATOMIC_REQUESTS': True,
+        'OPTIONS': DB_OPTIONS,
     }
 }
 
@@ -126,7 +133,7 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
